@@ -1139,3 +1139,12 @@ Control3ba24f0增加command_position，在retime/start_path及回放初始last�
 在无活动motion及teleop.lock内先完整备份并SHA核验，只替换该样本right.position为前后相同姿态；逐行验证仅1样本变更、所有left字段/时间/帧数/header/footer/其他样本及右其他字段保持。core.load_trace和离线retime通过，目标段right保持、总回放144.85426→139.25496s。未启动运动或重启，用户继续选择原cover_ducks_chaos即可。原SHA72c966b49d4aa1a718899db52c356ff464f64e9a9e29d69eb4ca1f0e63aff892，新SHAef5cf6f28c27efc3db8a75fef61048c2ac05474cd810891915d0a746ca5dcf2f。不能仅凭坏反馈确定是人为误操作还是采样异常。
 
 原文件备份在Cobot /home/agilex/jiaan/project/cobot-web/runtime/verification/chaos-right-spike-20261116/teleop-20261115T172432-d0d84cdd.jsonl.before，edit-report.json同目录。A6000本项目outputs/chaos-right-spike-20261116/{edit-script.py,edit-report.json}记录完整证据。原始资产不进Git，guide仅摘要。
+
+
+## 2026-11-22 Web 预览低延迟修复（源码已暂存，现场待激活）
+
+用户仅要求网页显示高帧率/尽量同步，可降低显示画质，其他不变。正式Web5046/相机源1632×1224，单次状态读约18FPS、源时间差27.5ms；三路MJPEG并发只读实测约0.49/0.57/0.49FPS。发现原路由分两次executor获取state/按generation读取JPEG，其他相机请求可以在两者之间刷新全部流，导致版本失效丢帧；后台编码FPS不等于浏览器实际送帧FPS。观测受现有负载影响，不能用单次采样断言所有用户始终此帧率。
+
+Web45f99a1：console专用_display_jpeg Q55/最大640×480（当前源strided544×408）、显示上限30FPS；独立取帧改原子state+immutableJPEG，MJPEG检查间隔50→10ms、Content-Length/禁代理缓冲、帧源timestamp与sequence元数据。证据用SynchronizedCameraPreview.state/image和原_jpeg Q82/20FPS保持，原始cache数组逐像素不变；没有修改cobot-dagger、camera节点参数、模型或录像。19相关CPU通过，含显示编码尺寸/字节数、native不变、evidence/display速率隔离和并发后packet稳定。额外visibility测试旧motion_ui.js缓存版本断言失败，main基线同样复现并单列，不当作本次回归。
+
+代码提交push，2运行文件旧新SHA核验暂存至Cobot cobot-web/runtime/verification/preview-latency-20261122/staged/manifest.json。未替换生产源码/重启；已向用户请求仅Web重载窗口（AGENTS现场所有权要求）。当前不宣称实际浏览器FPS或三路显示同步已验收。证据A6000本项目outputs/preview-latency-20261122/{tests.log,baseline-existing-failure.log,baseline-streams.json,staged.json}；独立worktree scratch/cobot-web/preview-latency-20261122/web。硬件/model/recording均不操作。
