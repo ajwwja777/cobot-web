@@ -31,6 +31,22 @@ def _jpeg(image: np.ndarray) -> bytes:
         raise RuntimeError('jpeg encode failed')
     return bytes(encoded)
 
+DISPLAY_JPEG_QUALITY = 55
+DISPLAY_PREVIEW_FPS = 30.0
+
+
+def _display_jpeg(image: np.ndarray) -> bytes:
+    """Lightweight console display only; never change native/evidence images."""
+    height, width = image.shape[:2]
+    stride = max(1, math.ceil(width / 640), math.ceil(height / 480))
+    if stride > 1:
+        image = np.ascontiguousarray(image[::stride, ::stride])
+    ok, encoded = cv2.imencode('.jpg', image, [int(cv2.IMWRITE_JPEG_QUALITY), DISPLAY_JPEG_QUALITY])
+    if not ok:
+        raise RuntimeError('display jpeg encode failed')
+    return bytes(encoded)
+
+
 class SynchronizedCameraPreview:
     def __init__(self, cache: LatestMessageCache, *, clock: Callable[[], float] = time.monotonic,
                  encoder: Callable[[np.ndarray], bytes] = _jpeg, max_skew_seconds: float = .05,
@@ -52,8 +68,9 @@ class SynchronizedCameraPreview:
         self._generation_times = deque(maxlen=60)
         self._state: Dict[str, Any] = {'status':'unavailable','generation':0,'error_code':'camera_unavailable'}
         self._preview = IndependentCameraPreview(
-            cache, clock=clock, encoder=encoder, max_skew_seconds=max_skew_seconds,
-            freeze_seconds=freeze_seconds, preview_fps=preview_fps)
+            cache, clock=clock, encoder=_display_jpeg if encoder is _jpeg else encoder,
+            max_skew_seconds=max_skew_seconds, freeze_seconds=freeze_seconds,
+            preview_fps=DISPLAY_PREVIEW_FPS if encoder is _jpeg else preview_fps)
 
 
     def _base(self, snapshot, now: float) -> Dict[str, Any]:
@@ -154,6 +171,9 @@ class SynchronizedCameraPreview:
     def preview_image(self, key: str, *, generation=None, camera_generation=None) -> bytes:
         return self._preview.image(key, generation=generation, camera_generation=camera_generation)
 
+    def preview_frame(self, key: str):
+        return self._preview.frame(key)
+
 
 class IndependentCameraPreview:
     """Each console stream advances independently; never substitutes a stale frame."""
@@ -197,7 +217,10 @@ class IndependentCameraPreview:
                         except Exception:
                             stream.update(status='unavailable', error_code='camera_encode_failed')
                         else:
-                            stream.update(image=encoded, shape=[int(image.shape[1]), int(image.shape[0])],
+                            height, width = image.shape[:2]
+                            stride = max(1, math.ceil(width/640), math.ceil(height/480)) if self._encoder is _display_jpeg else 1
+                            stream.update(image=encoded, shape=[math.ceil(width/stride), math.ceil(height/stride)],
+                                source_timestamp=snapshot.source_timestamp(key), frame_arrival=arrival,
                                 sequence=sequence, generation=stream['generation']+1,
                                 last_advance=now, status='ready', error_code=None)
                             times = stream['times']
@@ -210,7 +233,8 @@ class IndependentCameraPreview:
                 times = stream['times']
                 fps = 0.0 if len(times) < 2 or times[-1] <= times[0] else (len(times)-1)/(times[-1]-times[0])
                 cameras[key] = dict(status=stream['status'], error_code=stream['error_code'],
-                    generation=stream['generation'], sequence=sequence, age_sec=age,
+                    generation=stream['generation'], sequence=stream['sequence'], age_sec=age,
+                    source_timestamp=stream.get('source_timestamp'),
                     preview_fps=round(fps, 1) if stream['status'] == 'ready' else 0.0,
                     resolution=stream['shape'], last_advance_age_sec=None if stream['last_advance'] is None
                     else max(0.0, now-stream['last_advance']))
@@ -234,10 +258,20 @@ class IndependentCameraPreview:
                 age_sec={key:cameras[key]['age_sec'] for key in CAMERA_KEYS},
                 stale_keys=[key for key in CAMERA_KEYS if key not in ready],
                 available_keys=ready, preview_fps=max((cameras[key]['preview_fps'] for key in ready), default=0.0),
-                jpeg_quality=JPEG_QUALITY,
+                jpeg_quality=DISPLAY_JPEG_QUALITY,
                 resolution={key:cameras[key]['resolution'] for key in CAMERA_KEYS},
                 skew_ms=None if skew is None else skew*1000.0, timestamp_clock=clock,
                 last_advance_age_sec=None if not advances else max(0.0, now-max(advances)))
+
+    def frame(self, key):
+        # State refresh and the immutable JPEG must describe the same frame.
+        # Another MJPEG client's refresh must not invalidate it in between.
+        with self._lock:
+            state = self.state()
+            camera = state['cameras'].get(key)
+            if camera is None or camera['status'] != 'ready':
+                return state, None
+            return state, self.image(key, camera_generation=camera['generation'])
 
     def image(self, key, *, generation=None, camera_generation=None):
         if key not in CAMERA_KEYS:

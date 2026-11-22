@@ -732,31 +732,45 @@ def create_app(
                 # JPEG encoding can take long enough to block the single ASGI
                 # event loop when three MJPEG clients request frames together.
                 loop = asyncio.get_running_loop()
-                state_reader = getattr(camera_preview, "preview_state", camera_preview.state)
-                state = await loop.run_in_executor(None, state_reader)
-                camera = state.get("cameras", {}).get(camera_key)
-                generation = int((camera or state).get("generation", 0))
-                if generation > 0 and generation != last_generation and (camera is None or camera.get("status") == "ready"):
+                def read_packet():
+                    if hasattr(camera_preview, "preview_frame"):
+                        return camera_preview.preview_frame(camera_key)
+                    state = getattr(camera_preview, "preview_state", camera_preview.state)()
+                    camera = state.get("cameras", {}).get(camera_key)
+                    generation = int((camera or state).get("generation", 0))
+                    if generation <= 0 or (camera is not None and camera.get("status") != "ready"):
+                        return state, None
                     try:
-                        def read_frame():
-                            if camera is not None:
-                                return camera_preview.preview_image(camera_key, camera_generation=generation)
-                            return camera_preview.image(camera_key, generation=generation)
-                        frame = await loop.run_in_executor(None, read_frame)
+                        frame = (camera_preview.preview_image(camera_key, camera_generation=generation)
+                                 if camera is not None else camera_preview.image(camera_key, generation=generation))
                     except CameraFrameUnavailable:
                         frame = None
+                    return state, frame
+                try:
+                    state, frame = await loop.run_in_executor(None, read_packet)
+                except CameraFrameUnavailable:
+                    frame = None
+                    state = {}
+                camera = state.get("cameras", {}).get(camera_key)
+                generation = int((camera or state).get("generation", 0))
+                if generation > 0 and generation != last_generation:
                     if frame:
                         last_generation = generation
                         yield (
                             b"--frame\r\nContent-Type: image/jpeg\r\n"
-                            b"Cache-Control: no-store\r\n\r\n" + frame + b"\r\n"
+                            b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n"
+                            + ("X-Camera-Sequence: %s\r\nX-Source-Timestamp: %s\r\n" %
+                               ((camera or {}).get("sequence", ""), (camera or {}).get("source_timestamp", ""))).encode("ascii")
+                            + b"Cache-Control: no-store\r\n\r\n" + frame + b"\r\n"
                         )
-                await asyncio.sleep(0.05)
+                # Poll latest frames promptly; preview encoding itself is rate
+                # bounded and shared across clients. Never queue old frames.
+                await asyncio.sleep(0.01)
 
         return StreamingResponse(
             stream(),
             media_type="multipart/x-mixed-replace; boundary=frame",
-            headers={"Cache-Control":"no-store"},
+            headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"},
         )
 
     @application.get("/api/console/identity")

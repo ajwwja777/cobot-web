@@ -249,3 +249,36 @@ def test_console_routes_use_partial_preview_but_keep_deployment_triplet(tmp_path
         assert client.get('/api/console/cameras/camera_right.jpg?generation='+str(state['generation'])).status_code==409
         assert app.state.deployment_manager.cameras is preview
         assert app.state.deployment_manager.cameras.state()['status']=='stale'
+
+
+def test_display_encoder_is_lightweight_and_does_not_mutate_native_frames():
+    from cobot_console.camera_sync import _display_jpeg, _jpeg
+    image=np.random.default_rng(2).integers(0,256,(1224,1632,3),dtype=np.uint8)
+    original=image.copy()
+    import cv2
+    display=_display_jpeg(image)
+    evidence=_jpeg(image)
+    decoded=cv2.imdecode(np.frombuffer(display,np.uint8),cv2.IMREAD_COLOR)
+    assert decoded.shape[:2]==(408,544)
+    assert len(display)<len(evidence)/2
+    assert np.array_equal(image,original)
+
+
+def test_console_display_rate_changes_without_relaxing_evidence_rate():
+    from cobot_console.camera_sync import DISPLAY_PREVIEW_FPS
+    preview=SynchronizedCameraPreview(LatestMessageCache())
+    assert preview._minimum_period==pytest.approx(1/20)
+    assert preview._preview._period==pytest.approx(1/DISPLAY_PREVIEW_FPS)
+    assert DISPLAY_PREVIEW_FPS==30
+
+
+def test_atomic_display_packet_keeps_its_jpeg_after_another_client_advances():
+    cache=LatestMessageCache();put_triplet(cache)
+    now=[1.03]
+    preview=SynchronizedCameraPreview(cache,clock=lambda:now[0],encoder=encoder)
+    state,frame=preview.preview_frame('camera_left')
+    generation=state['cameras']['camera_left']['generation']
+    now[0]=1.2;put_triplet(cache,source=(11,11.01,11.02),arrival=(1.2,1.2,1.2),value=8)
+    updated,new_frame=preview.preview_frame('camera_left')
+    assert updated['cameras']['camera_left']['generation']>generation
+    assert frame==b'\x02' and new_frame==b'\x09'
