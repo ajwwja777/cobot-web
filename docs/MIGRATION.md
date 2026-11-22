@@ -1148,3 +1148,6 @@ Control3ba24f0增加command_position，在retime/start_path及回放初始last�
 Web45f99a1：console专用_display_jpeg Q55/最大640×480（当前源strided544×408）、显示上限30FPS；独立取帧改原子state+immutableJPEG，MJPEG检查间隔50→10ms、Content-Length/禁代理缓冲、帧源timestamp与sequence元数据。证据用SynchronizedCameraPreview.state/image和原_jpeg Q82/20FPS保持，原始cache数组逐像素不变；没有修改cobot-dagger、camera节点参数、模型或录像。19相关CPU通过，含显示编码尺寸/字节数、native不变、evidence/display速率隔离和并发后packet稳定。额外visibility测试旧motion_ui.js缓存版本断言失败，main基线同样复现并单列，不当作本次回归。
 
 代码提交push，2运行文件旧新SHA核验暂存至Cobot cobot-web/runtime/verification/preview-latency-20261122/staged/manifest.json。未替换生产源码/重启；已向用户请求仅Web重载窗口（AGENTS现场所有权要求）。当前不宣称实际浏览器FPS或三路显示同步已验收。证据A6000本项目outputs/preview-latency-20261122/{tests.log,baseline-existing-failure.log,baseline-streams.json,staged.json}；独立worktree scratch/cobot-web/preview-latency-20261122/web。硬件/model/recording均不操作。
+
+
+2026-11-22 激活完成：用户允许仅Web重载并要求快速基本验证。2文件旧新SHA备份原子安装，ui_down/up使Web5046→4182720，9匹配硬件/模型进程身份保持，无相机/机械臂/模型生命周期或运动。启动瞬间订阅未就绪，随后三路ready；正式MJPEG三并发4秒输出69/71/71帧、17.1/17.6/17.5FPS，Q55/544×408，各约138/138/161KB/s；最后发送源时间差30.5ms，随后状态源差11.0ms。后台编码24.6–25.7FPS与实际发送FPS分开报告。只做用户要求的快速接口检查，未额外浏览器或长负载测试。证据outputs/preview-latency-20261122/{activation.log,after-streams.json}，现场runtime/verification/preview-latency-20261122/activation.json及2.before；用户刷新页面连接新流。
