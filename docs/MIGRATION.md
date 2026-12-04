@@ -1157,3 +1157,8 @@ Web45f99a1：console专用_display_jpeg Q55/最大640×480（当前源strided544
 用户截图cd78dea09bd943a4923e245202c5b157录像right队列64满，1051written/1052received；left1058/high1057无单路error，但worker原先见任何error即停止整组，造成87.5s正常完成回放的录像提前终止。不是Web“不完整”误标，不改旧残件标签。用户要求避免复发，Dagger5e9edad现场直播优先探测NVENC（实际320×240帧初始化，失败fallbacklibx264），硬件H264/QP18/原1440×1080/yuv420p30FPS；原软件/历史转换profile保持，模型和相机不变。worker只有全部相机失败才提前结束，单路错误保留且其他路继续至用户结束；不隐瞒缺帧或扩大队列。
 16CPU通过（16×12夹具固定软件路径）；现场独立合成6秒三路1632×1224输入/1440×1080输出均180/180帧、queuepeak5/4/4、errornull，6.31s完成。验证硬件并发基本吞吐，未做真实长时间录制/运动，不承诺USB/磁盘或所有过载永不发生。NVENC测试初始化64×64不支持后改320×240；不当作现场硬件不可用。
 提交push后3模块旧SHA备份原子同步，下次独立录制worker生效，无Web/模型/相机/硬件重启或运动。证据Web outputs/video-overload-20261122/{tests.log,synthetic.json,source-install.json}；现场cobot-web/runtime/verification/video-overload-20261122含candidate、synthetic视频、synthetic-result.json、3.before和安装回执。
+
+
+## 2026-12-04 real2sim 三相机静态快照
+
+用户要求三路看到桌面AprilTag并保存图像/状态，手机环拍由用户操作。现场相机原已在线、模型offline/无writer/motioninactive；只读ROS订阅选取完整三图最小源时间差12.831ms，保存在Cobot /media/agilex/Getea1/jiaan/data/calibration/real2sim/20261204T063248Z/。原生无损left/high/right.png视觉检查三路均覆盖整张纸/四Tag，无需移动。保存三CameraInfo、五臂JointState、前左/右/中末端、示教/故障、最新TF、ROS参数/节点/topic/挂载及SHA manifest。tf_static未收到、TF仅最新消息而非完整树；未进行Tag/手眼外参求解，Tag码族/实测黑框边长/间距待用户提供，手机原视频待用户保持完全相同静态布局环拍。无节点重启/归位/回放/使能/运动。A6000证据本项目outputs/real2sim-20261204/{capture-readonly.py,capture-result.json,manifest.json}，原图留现场单份；这是数据快照，不等于real2sim标定验收。
